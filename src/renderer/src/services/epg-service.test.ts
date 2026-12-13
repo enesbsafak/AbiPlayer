@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { PREFERRED_EPG_LANGUAGES, decodeXmlEntities, normalizeEpgChannelKey, pickPreferred } from './epg-service'
+import { PREFERRED_EPG_LANGUAGES, channelPrograms, decodeXmlEntities, epgWindow, findCurrentProgram, normalizeEpgChannelKey, pickPreferred } from './epg-service'
 import { createXmltvParser, fetchAndParseEPG, parseEPGXml } from './xmltv-parser'
 
 describe('normalizeEpgChannelKey', () => {
@@ -203,6 +203,27 @@ const NOW = Date.UTC(2026, 10, 15, 12, 0, 0)
 const WINDOW = { windowStart: NOW - 2 * HOUR, windowEnd: NOW + 24 * HOUR }
 const programme = (channel: string, startMs: number, title: string) =>
   `<programme channel="${channel}" start="${xmltvTime(startMs)}" stop="${xmltvTime(startMs + HOUR)}"><title lang="tr">${title}</title></programme>`
+
+describe('programme windows for time-shifted playlists', () => {
+  it('keeps a programme that becomes current after the shift and drops it for an ordinary channel', () => {
+    const shifted = { epgChannelId: 'Test', epgShiftHours: 3 }
+    const start = NOW - 3.5 * HOUR
+    const xml = '<tv>' + programme('test', start, 'Sabah') + programme('plain', start, 'Eski') + '</tv>'
+    const guide = parseEPGXml(xml, epgWindow(NOW, [shifted, { epgChannelId: 'plain' }]))
+    expect(guide.programs.plain).toBeUndefined()
+    const list = channelPrograms(guide.programs, shifted)
+    expect(findCurrentProgram(list ?? [], NOW)?.title).toBe('Sabah')
+    expect(guide.programs.test?.[0]?.start).toBe(start)
+  })
+
+  it('keeps both ends for a shared id including a negative fractional offset', () => {
+    const window = epgWindow(NOW, [
+      { epgChannelId: 'k', epgShiftHours: -2.5 }, { epgChannelId: 'K', epgShiftHours: 3 }, { epgChannelId: 'k' }
+    ])
+    expect(window.channelWindows?.get('k')).toEqual({ windowStart: NOW - 5 * HOUR, windowEnd: NOW + 26.5 * HOUR })
+    expect(epgWindow(NOW, [{ epgChannelId: 'k' }])).toEqual(WINDOW)
+  })
+})
 
 function streamOf(parts: Array<string | Uint8Array>): ReadableStream<Uint8Array> {
   const encoder = new TextEncoder()

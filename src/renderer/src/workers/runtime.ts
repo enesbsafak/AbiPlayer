@@ -302,7 +302,7 @@ export function createWorkerRuntime(deps: WorkerRuntimeDeps): WorkerRuntime {
     const data = await fetchAndParseEPG(job.url, {
       signal: ctx.signal,
       channelKeys: job.channelKeys ? new Set(job.channelKeys) : null,
-      window: { windowStart: job.windowStart, windowEnd: job.windowEnd },
+      window: { windowStart: job.windowStart, windowEnd: job.windowEnd, channelWindows: job.channelWindows },
       onProgress: (loaded) => post({ type: 'progress', id: ctx.id, phase: 'download', loaded })
     })
     throwIfAborted(ctx.signal)
@@ -332,10 +332,13 @@ export function createWorkerRuntime(deps: WorkerRuntimeDeps): WorkerRuntime {
     const cached = await cache.readEpg(job.sourceId, job.identity)
     if (!cached) return { kind: 'cache-miss', reason: 'empty' }
     // An older guide: programmes that have ended since are dropped.
-    const entries = (cached.channels as CachedEpgEntry[]).map((entry) => ({
-      ...entry,
-      programs: entry.programs.filter((program) => program.end >= job.windowStart && program.start <= job.windowEnd)
-    }))
+    const entries = (cached.channels as CachedEpgEntry[]).map((entry) => {
+      const range = job.channelWindows?.get(entry.key) ?? job
+      return {
+        ...entry,
+        programs: entry.programs.filter((program) => program.end >= range.windowStart && program.start <= range.windowEnd)
+      }
+    })
     const programmes = postEpg(ctx, entries)
     return {
       kind: 'epg',

@@ -1,6 +1,6 @@
 import { itemAt } from '../../../shared/checked'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createM3uParser, fetchM3uStreamed, parseExtInf, parseHeaderEpgUrls, parseM3U } from './m3u-parser'
+import { createM3uParser, fetchM3uStreamed, parseExtInf, parseGuideShift, parseHeaderEpgUrls, parseM3U } from './m3u-parser'
 import { channelPrograms } from './epg-service'
 
 describe('M3U header guide URL and streamed parsing (C2c)', () => {
@@ -264,6 +264,16 @@ https://a.com/series/u/p/1.mkv`
       // Nothing carries over to the next entry.
       ['Kanal E', 'http://example.com/e.m3u8', undefined]
     ])
+  })
+
+  it('accepts a complete guide shift in either case, never a partial value', () => {
+    expect(parseGuideShift('TVG-SHIFT="+3"')).toBe(3)
+    expect(parseGuideShift('#EXTM3U Tvg-Shift="-1,5" foo="x"')).toBe(-1.5)
+    expect(parseGuideShift('#EXTM3U tvg-shift=+14')).toBe(14)
+    for (const value of ['"120"', '120', '14.1', '"3h"', '1.5x', '"3', '3"']) {
+      expect(parseGuideShift('tvg-shift=' + value)).toBeNull()
+    }
+    expect(parseGuideShift('custom-tvg-shift="2"')).toBeNull()
   })
 
   it("moves the guide's times by the offset a list names (tvg-shift)", () => {

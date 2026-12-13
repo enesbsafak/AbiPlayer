@@ -114,7 +114,7 @@ export function createEpgLoader(deps: EpgLoaderDeps = {}) {
       if (!source || !identity) return
 
       state.beginEpgLoad()
-      const window = epgWindow(now())
+      const window = epgWindow(now(), source.type === 'xtream' ? [] : store.getItems(sourceId, 'live'))
       const showsThisSource = state.epgSourceId === sourceId && !!state.epgData
 
       // The cached guide first, unless one for this source is already shown.

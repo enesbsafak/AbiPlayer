@@ -82,17 +82,16 @@ export function parseExtInf(line: string): ExtInf {
   }
 }
 
-const GUIDE_SHIFT = /tvg-shift="?([+-]?\d{1,2}(?:[.,]\d+)?)"?/i
+const GUIDE_SHIFT = /(?:^|\s)tvg-shift=("?)([+-]?\d{1,2}(?:[.,]\d+)?)\1(?=\s|$)/i
 
 /**
  * `tvg-shift="2"`, `tvg-shift=-1.5`: hours to move the guide's times by, or
  * null when the text names none (or something that is no time zone offset).
  */
 export function parseGuideShift(text: string): number | null {
-  if (!text.includes('tvg-shift')) return null
   const match = GUIDE_SHIFT.exec(text)
-  if (!match?.[1]) return null
-  const hours = Number(match[1].replace(',', '.'))
+  if (!match?.[2]) return null
+  const hours = Number(match[2].replace(',', '.'))
   return Number.isFinite(hours) && Math.abs(hours) <= 14 ? hours : null
 }
 

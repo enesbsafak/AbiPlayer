@@ -1,5 +1,5 @@
 import { itemAt } from '../../../shared/checked'
-import type { EPGData, EPGProgram, EPGChannel, EPGTruncation } from '@/types/epg'
+import type { EPGData, EPGProgram, EPGChannel, EPGTruncation, EpgWindow } from '@/types/epg'
 import { streamText } from './m3u-parser'
 import {
   MAX_DESCRIPTION_CHARS,
@@ -51,9 +51,7 @@ function parseXMLTVDate(str: string): number {
   return utc - offsetMs
 }
 
-export interface XmltvParseOptions {
-  windowStart: number
-  windowEnd: number
+export interface XmltvParseOptions extends EpgWindow {
   /** Normalized channel keys to keep; null or absent keeps every channel (up to the limit). */
   channelKeys?: ReadonlySet<string> | null
   maxChannels?: number
@@ -286,7 +284,8 @@ export function createXmltvParser(options: XmltvParseOptions): { feed(text: stri
         const start = parseXMLTVDate(attributes.get('start') ?? '')
         const end = parseXMLTVDate(attributes.get('stop') ?? '')
         // Outside the window, or not one of ours: dropped while parsing.
-        if (!key || !acceptsChannel(key) || end < options.windowStart || start > options.windowEnd) {
+        const range = key ? options.channelWindows?.get(key) ?? options : options
+        if (!key || !acceptsChannel(key) || end < range.windowStart || start > range.windowEnd) {
           if (!selfClosing) skipDepth = depth
           return
         }
@@ -505,7 +504,7 @@ export function parseEPGXml(xml: string, options?: Partial<XmltvParseOptions>): 
  */
 export async function fetchAndParseEPG(
   url: string,
-  options: { signal?: AbortSignal; channelKeys?: ReadonlySet<string> | null; window?: { windowStart: number; windowEnd: number }; onProgress?: (bytes: number) => void } = {}
+  options: { signal?: AbortSignal; channelKeys?: ReadonlySet<string> | null; window?: EpgWindow; onProgress?: (bytes: number) => void } = {}
 ): Promise<EPGData> {
   const parser = createXmltvParser({ ...(options.window ?? epgWindow()), channelKeys: options.channelKeys ?? null })
   await streamText(url, (text) => parser.feed(text), {

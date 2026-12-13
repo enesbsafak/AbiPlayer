@@ -1,6 +1,6 @@
 import type { CatalogCategory, CatalogItem, CatalogType } from '@/catalog/types'
 import type { CacheWriteReport, SourceIdentity } from '@/catalog/cache/catalog-cache'
-import type { EPGChannel, EPGProgram } from '@/types/epg'
+import type { EPGChannel, EPGProgram, EpgWindow } from '@/types/epg'
 import type { XtreamCredentials } from '@/types/xtream'
 
 /*
@@ -60,19 +60,17 @@ export type WorkerJob =
   /** Keep only these sources on disk (empty: delete everything). */
   | { kind: 'cache-retain'; sourceIds: string[] }
   /** Download and parse an XMLTV guide, streamed, keeping only the time window. */
-  | {
+  | (EpgWindow & {
       kind: 'epg'
       sourceId: string
       url: string
       identity: SourceIdentity
       revision: number
-      windowStart: number
-      windowEnd: number
       /** Normalized channel keys to keep; null keeps every channel (up to the limit). */
       channelKeys: string[] | null
       cache: boolean
-    }
-  | { kind: 'epg-cache-read'; sourceId: string; identity: SourceIdentity; windowStart: number; windowEnd: number }
+    })
+  | (EpgWindow & { kind: 'epg-cache-read'; sourceId: string; identity: SourceIdentity })
   /** Sizes, for measurements and tests. */
   | { kind: 'cache-stats' }
 

@@ -1,5 +1,5 @@
 import { itemAt } from '../../../shared/checked'
-import type { EPGProgram } from '@/types/epg'
+import type { EPGProgram, EpgTimeRange, EpgWindow } from '@/types/epg'
 import { normalizeLanguageCode } from './track-preferences'
 
 /*
@@ -17,11 +17,32 @@ export const MAX_PROGRAMMES_PER_CHANNEL = 100
 /** Descriptions are shown on one line; longer ones are cut to save memory. */
 export const MAX_DESCRIPTION_CHARS = 500
 
-export function epgWindow(now = Date.now()): { windowStart: number; windowEnd: number } {
-  return {
+type GuideChannel = { epgChannelId?: string; epgShiftHours?: number }
+
+/** Subtract the display offset before filtering the raw feed, including cached programmes. */
+export function epgWindow(now = Date.now(), channels: readonly GuideChannel[] = []): EpgWindow {
+  const range = {
     windowStart: now - EPG_WINDOW_HOURS_BEFORE * 3600_000,
     windowEnd: now + EPG_WINDOW_HOURS_AFTER * 3600_000
   }
+  if (!channels.some((channel) => channel.epgShiftHours)) return range
+
+  // The same XMLTV id can be used by multiple time-shifted versions of a
+  // channel. Keep their union without taking up other channels' programme limits.
+  const channelWindows = new Map<string, EpgTimeRange>()
+  for (const channel of channels) {
+    const key = normalizeEpgChannelKey(channel.epgChannelId)
+    if (!key) continue
+    const offset = (channel.epgShiftHours ?? 0) * 3600_000
+    const previous = channelWindows.get(key)
+    const start = range.windowStart - offset
+    const end = range.windowEnd - offset
+    channelWindows.set(key, {
+      windowStart: previous ? Math.min(previous.windowStart, start) : start,
+      windowEnd: previous ? Math.max(previous.windowEnd, end) : end
+    })
+  }
+  return { ...range, channelWindows }
 }
 
 // Keys from untrusted XML are used as property names. Without protection, a channel
@@ -105,7 +126,7 @@ const shiftedPrograms = new WeakMap<EPGProgram[], Map<number, EPGProgram[]>>()
  */
 export function channelPrograms(
   programs: Record<string, EPGProgram[]>,
-  channel: { epgChannelId?: string; epgShiftHours?: number }
+  channel: GuideChannel
 ): EPGProgram[] | undefined {
   const key = normalizeEpgChannelKey(channel.epgChannelId)
   const list = key ? programs[key] : undefined

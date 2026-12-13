@@ -5,6 +5,8 @@ import { ingestFromCache, ingestM3uUrl, ingestXtreamList } from '@/catalog/worke
 import { sourceEpgUrl } from '@/catalog/source-meta'
 import { XtreamRequestError } from '@/services/xtream-errors'
 import { PlaylistRequestError } from '@/services/m3u-parser'
+import { channelPrograms, epgWindow, findCurrentProgram } from '@/services/epg-service'
+import type { EPGProgram } from '@/types/epg'
 import type { PlaylistSource } from '@/types/playlist'
 import { createCatalogWorkerClient, fromWireError } from './client'
 import { createWorkerRuntime } from './runtime'
@@ -146,6 +148,28 @@ describe('catalog worker jobs', () => {
     expect(sourceEpgUrl('m')).toBe('http://panel.test/xmltv.php?username=ali&password=sifre')
     expect(outcome.job).toMatchObject({ cache: { published: true } })
     expect([...backend.chunks.values()].every((chunk) => chunk.sealed)).toBe(true)
+  })
+
+  it('preserves a shifted current programme on both download and cache read', async () => {
+    const xml = '<tv><programme channel="test" start="20261127091000 +0000" stop="20261127095000 +0000"><title>Sabah</title></programme></tv>'
+    const fetchMock = vi.fn(async () => new Response(xml))
+    vi.stubGlobal('fetch', fetchMock)
+    const worker = createCatalogWorkerClient({ inPage: { backend: new MemoryCacheBackend() } })
+    worker.setKey(new Uint8Array(32).fill(3).buffer)
+    const now = Date.UTC(2026, 10, 27, 12, 30)
+    const channel = { epgChannelId: 'TEST', epgShiftHours: 3 }
+    const identity = { kind: 'm3u_url' as const, url: 'http://panel.test/list.m3u' }
+    const args = { identity, sourceId: 's', ...epgWindow(now, [channel]) }
+    const titles: string[] = []
+    const onEpgBatch = (_channels: unknown, lists: Array<[string, EPGProgram[]]>) => {
+      const programs = channelPrograms(Object.fromEntries(lists), channel)
+      const current = findCurrentProgram(programs ?? [], now)
+      if (current) titles.push(current.title)
+    }
+    await worker.run({ kind: 'epg', ...args, url: 'http://panel.test/guide.xml', revision: 1, cache: true, channelKeys: ['test'] }, { onEpgBatch })
+    await worker.run({ kind: 'epg-cache-read', ...args }, { onEpgBatch })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(titles).toEqual(['Sabah', 'Sabah'])
   })
 
   it('reports a failed download with its typed error', async () => {

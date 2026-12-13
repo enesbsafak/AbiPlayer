@@ -1,3 +1,13 @@
+/** Times in the XMLTV feed, before a playlist's channel offset is applied. */
+export interface EpgTimeRange {
+  windowStart: number
+  windowEnd: number
+}
+
+export interface EpgWindow extends EpgTimeRange {
+  channelWindows?: ReadonlyMap<string, EpgTimeRange>
+}
+
 export interface EPGProgram {
   channelId: string
   title: string
