@@ -146,6 +146,43 @@ describe('series gathered from an M3U list', () => {
     expect(detail.seasons.map((season) => [season.seasonNumber, season.episodeCount])).toEqual([[1, 2], [2, 1]])
   })
 
+  it('recognizes ungrouped video episodes without moving unrelated films or live channels', () => {
+    const list = [
+      '#EXTM3U',
+      '#EXTINF:-1,Deneme S01E02', 'https://video.test/b.mp4',
+      '#EXTINF:-1,Deneme S01E01', 'https://video.test/a.mkv',
+      '#EXTINF:-1,Film', 'https://video.test/film.mp4',
+      '#EXTINF:-1,Deneme S01E03', 'https://video.test/live.ts',
+      '#EXTINF:-1 group-title="Filmler",Başka S01E01', 'https://video.test/c.mp4'
+    ]
+    const { channels } = parseM3U(list.join('\n'), 'm')
+    expect(channels.map((channel) => channel.type)).toEqual(['series', 'vod', 'live', 'vod'])
+    expect(channels[0]?.m3uEpisodes?.map((entry) => entry.episode)).toEqual([1, 2])
+  })
+
+  it('queues one variant per season and episode while keeping the selected stream and matching quality', () => {
+    const variants = [
+      ['S01E01 720p', 'a'], ['S01E01 1080p', 'b'], ['S01E01 1080p', 'b'],
+      ['S01E02 720p', 'c'], ['S01E02 1080p', 'd'], ['S02E01 720p', 'e']
+    ]
+    const list = variants.flatMap(([title, id]) => ['#EXTINF:-1 group-title="Diziler",Deneme ' + title, 'https://video.test/' + id + '.mp4'])
+    const series = parseM3U(list.join('\n'), 'm').channels[0]!
+    const episodes = series.m3uEpisodes!
+    expect(episodes).toHaveLength(6)
+    const first = m3uSeriesQueue(series)
+    expect(first.map((entry) => entry.request.channel.id)).toEqual([episodes[0]!.id, episodes[3]!.id, episodes[5]!.id])
+    const selected = m3uSeriesQueue(series, episodes[2]!.id)
+    expect(selected.map((entry) => entry.request.channel.id)).toEqual([episodes[2]!.id, episodes[4]!.id, episodes[5]!.id])
+    const store = createStore()
+    store.getState().playQueued(selected[0]!, selected)
+    const next = adjacentEpisodes(store.getState().episodeQueue, playingKey(store)).next!
+    expect(next.title).toContain('S1E2')
+    store.getState().playQueued(next)
+    const neighbours = adjacentEpisodes(store.getState().episodeQueue, playingKey(store))
+    expect(neighbours.previous).toBe(selected[0])
+    expect(neighbours.next?.title).toContain('S2E1')
+  })
+
   it('plays its episodes as a queue, with the subtitle memory of the series', () => {
     const store = createStore()
     const episodes = m3uSeriesQueue(kuzey)

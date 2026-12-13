@@ -1,4 +1,6 @@
 import { applyCatalogView, applyCategoryView } from '@/services/catalog-view'
+import { m3uEpisodeChannel } from '@/services/m3u-series'
+import type { Channel, M3uEpisode } from '@/types/playlist'
 import {
   CATALOG_TYPES,
   type CatalogCategory,
@@ -92,6 +94,8 @@ export interface CatalogStore {
   getItems(sourceId: string, type: CatalogType): readonly CatalogItem[]
   getCategories(sourceId: string, type: CatalogType): readonly CatalogCategory[]
   getItem(id: string): CatalogItem | undefined
+  /** Grouped M3U episodes retain their original item ids but aren't cards. */
+  getM3uEpisode(sourceId: string, id: string): Channel | undefined
   getCategoryItems(sourceId: string, type: CatalogType, categoryId: string): readonly CatalogItem[]
   /** The whole category is in memory: the list is complete, or that category was fetched. */
   isCategoryLoaded(sourceId: string, type: CatalogType, categoryId: string): boolean
@@ -133,6 +137,7 @@ interface Partition {
   items: readonly CatalogItem[]
   /** id -> index in `items`. */
   idIndex: Map<string, number>
+  episodeIndex: EpisodeIndex
   categories: readonly CatalogCategory[]
   loadedCategoryIds: Set<string>
   status: CatalogStatus
@@ -141,6 +146,13 @@ interface Partition {
   /** Generation of the last category list; older lists are dropped. */
   categoriesGeneration: number
   derived: Derived | null
+}
+
+type EpisodeIndex = Map<string, { series: CatalogItem; episode: M3uEpisode }>
+
+function indexEpisodes(index: EpisodeIndex, series: CatalogItem): void {
+  if (!series.m3uEpisodes) return
+  for (const episode of series.m3uEpisodes) index.set(episode.id, { series, episode })
 }
 
 function partitionKey(sourceId: string, type: CatalogType): string {
@@ -231,6 +243,7 @@ export function createCatalogStore(): CatalogStore {
         type,
         items: EMPTY_ITEMS,
         idIndex: new Map(),
+        episodeIndex: new Map(),
         categories: EMPTY_CATEGORIES,
         loadedCategoryIds: new Set(),
         status: emptyStatus(sourceId, type),
@@ -259,14 +272,17 @@ export function createCatalogStore(): CatalogStore {
   /** Complete list: first occurrence of an id wins, provider order kept. */
   const setAllItems = (partition: Partition, incoming: readonly CatalogItem[]): void => {
     const idIndex = new Map<string, number>()
+    const episodeIndex: EpisodeIndex = new Map()
     const items: CatalogItem[] = []
     for (const item of incoming) {
       if (idIndex.has(item.id)) continue
       idIndex.set(item.id, items.length)
+      indexEpisodes(episodeIndex, item)
       items.push(item)
     }
     partition.items = items
     partition.idIndex = idIndex
+    partition.episodeIndex = episodeIndex
     partition.loadedCategoryIds = new Set()
   }
 
@@ -283,8 +299,10 @@ export function createCatalogStore(): CatalogStore {
         idIndex.set(item.id, items.length)
         items.push(item)
       } else {
+        for (const episode of items[index]?.m3uEpisodes ?? []) partition.episodeIndex.delete(episode.id)
         items[index] = item
       }
+      indexEpisodes(partition.episodeIndex, item)
     }
     partition.items = items
   }
@@ -402,6 +420,7 @@ export function createCatalogStore(): CatalogStore {
     beginReplace(token) {
       const items: CatalogItem[] = []
       const idIndex = new Map<string, number>()
+      const episodeIndex: EpisodeIndex = new Map()
       let finished = false
       return {
         token,
@@ -413,6 +432,7 @@ export function createCatalogStore(): CatalogStore {
           for (const item of batch) {
             if (idIndex.has(item.id)) continue
             idIndex.set(item.id, items.length)
+            indexEpisodes(episodeIndex, item)
             items.push(item)
           }
         },
@@ -426,6 +446,7 @@ export function createCatalogStore(): CatalogStore {
           const partition = existing ?? ensurePartition(token.sourceId, token.type)
           partition.items = items
           partition.idIndex = idIndex
+          partition.episodeIndex = episodeIndex
           partition.loadedCategoryIds = new Set()
           partition.itemsGeneration = token.generation
           const patch: Partial<CatalogStatus> = {
@@ -552,6 +573,11 @@ export function createCatalogStore(): CatalogStore {
         if (index !== undefined) return partition.items[index]
       }
       return undefined
+    },
+
+    getM3uEpisode(sourceId, id) {
+      const hit = getPartition(sourceId, 'series')?.episodeIndex.get(id)
+      return hit && m3uEpisodeChannel(hit.series, hit.episode)
     },
 
     getCategoryItems(sourceId, type, categoryId) {

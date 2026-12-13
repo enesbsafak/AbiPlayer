@@ -97,6 +97,7 @@ export function resolveStreamUrl(target: PlaybackTarget, context: StreamUrlConte
 /** The catalog reads `findM3uEntry` needs (the catalog store has them). */
 export interface M3uEntryLookup {
   getItem(id: string): Channel | undefined
+  getM3uEpisode?(sourceId: string, id: string): Channel | undefined
   getItems(sourceId: string, type: Channel['type']): readonly Channel[]
 }
 
@@ -114,26 +115,28 @@ export function findM3uEntry(
   lookup: M3uEntryLookup,
   preferredId?: string
 ): Channel | null {
+  const matchesUrl = (url: string) => !!url && m3uEntryId(url) === target.entryId && isHttpUrl(url)
   const matches = (item: Channel | undefined): item is Channel =>
-    !!item &&
-    item.sourceId === target.sourceId &&
-    isHttpUrl(item.streamUrl) &&
-    m3uEntryId(item.streamUrl) === target.entryId
+    !!item && item.sourceId === target.sourceId && matchesUrl(item.streamUrl)
   if (preferredId) {
     const item = lookup.getItem(preferredId)
     if (matches(item)) return item
+    const episode = lookup.getM3uEpisode?.(target.sourceId, preferredId)
+    if (matches(episode)) return episode
+  }
+  // Older history entries can lack a usable catalog id. Check a grouped
+  // episode before searching unrelated films and live channels by URL hash.
+  const groupedEpisode = () => findM3uEpisode(lookup, target.sourceId, (episode) => matchesUrl(episode.streamUrl))
+  if (target.mediaType === 'series') {
+    const episode = groupedEpisode()
+    if (episode) return episode
   }
   const types = [target.mediaType, ...MEDIA_TYPES.filter((type) => type !== target.mediaType)]
   for (const type of types) {
     const found = lookup.getItems(target.sourceId, type).find(matches)
     if (found) return found
   }
-  // An episode of a series gathered from the list is not a list item of its own.
-  return findM3uEpisode(
-    lookup,
-    target.sourceId,
-    (episode) => isHttpUrl(episode.streamUrl) && m3uEntryId(episode.streamUrl) === target.entryId
-  )
+  return target.mediaType === 'series' ? null : groupedEpisode()
 }
 
 // ---------------------------------------------------------------------------

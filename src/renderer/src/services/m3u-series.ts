@@ -2,6 +2,7 @@ import type { Channel, EpisodeInfo, M3uEpisode, SeasonInfo, SeriesDetail } from 
 import type { QueuedEpisode } from '@/types/player'
 import { m3uEntryId, mediaKey, stableHash, type M3uPlaybackTarget } from '../../../shared/playback'
 import { strings } from '@/strings'
+import { inferContentQualityLabel } from './quality'
 
 const text = strings.catalog.detail
 
@@ -88,7 +89,10 @@ export function groupSeriesEntries(sourceId: string, channels: Channel[]): Chann
   const result: Channel[] = []
   const byKey = new Map<string, Channel>()
   for (const channel of channels) {
-    const parsed = channel.type === 'series' ? parseEpisodeName(channel.name) : null
+    // Ungrouped video files are classified from their extension. A clear
+    // episode name is more specific, but never turn a live channel into VOD.
+    const candidate = channel.type === 'series' || (!channel.categoryId && channel.type === 'vod')
+    const parsed = candidate ? parseEpisodeName(channel.name) : null
     if (!parsed) {
       result.push(channel)
       continue
@@ -153,9 +157,29 @@ export function m3uEpisodeTarget(sourceId: string, episode: Pick<M3uEpisode, 'st
   return { kind: 'm3u', sourceId, entryId: m3uEntryId(episode.streamUrl), mediaType: 'series' }
 }
 
-/** Every episode of the series in watching order, as the player's queue takes them. */
-export function m3uSeriesQueue(series: Channel): QueuedEpisode[] {
-  return (series.m3uEpisodes ?? []).map((episode) => {
+/**
+ * Keep every variant on the detail page but only one per episode in the
+ * queue. Use the selected variant, then its quality where the list offers
+ * it, otherwise the first variant in playlist order. Seasons are sorted.
+ */
+export function m3uSeriesQueue(series: Channel, selectedId?: string): QueuedEpisode[] {
+  const episodes = series.m3uEpisodes ?? []
+  const selected = selectedId ? episodes.find((episode) => episode.id === selectedId) : undefined
+  const qualityOf = (episode: M3uEpisode) => inferContentQualityLabel({ name: episode.title })
+  const quality = selected && qualityOf(selected)
+  const choices: M3uEpisode[] = []
+  for (const episode of episodes) {
+    const last = choices.at(-1)
+    if (!last || last.season !== episode.season || last.episode !== episode.episode) {
+      choices.push(episode)
+      continue
+    }
+    if (last === selected) continue
+    if (episode === selected || (quality && qualityOf(last) !== quality && qualityOf(episode) === quality)) {
+      choices[choices.length - 1] = episode
+    }
+  }
+  return choices.map((episode) => {
     const target = m3uEpisodeTarget(series.sourceId, episode)
     const channel = m3uEpisodeChannel(series, episode)
     return { mediaKey: mediaKey(target), title: channel.name, request: { target, channel } }
@@ -202,14 +226,12 @@ export function m3uSeriesDetail(series: Channel): SeriesDetail {
 }
 
 interface SeriesLookup {
-  getItem(id: string): Channel | undefined
   getItems(sourceId: string, type: Channel['type']): readonly Channel[]
 }
 
 /**
- * The episode of a grouped series that `matches`, as a playable channel.
- * History and favourites kept from before the grouping name an episode by its
- * own id or by the hash of its address; neither is a list item any more.
+ * Fallback for history with a stale or missing id. The episode can still
+ * be found inside its series by the hash of its address.
  */
 export function findM3uEpisode(
   lookup: SeriesLookup,

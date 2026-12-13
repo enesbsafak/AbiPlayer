@@ -114,6 +114,7 @@ export default function HomePage() {
             if (!entry) return null
             return {
               ...channel,
+              id: entry.id,
               streamUrl: entry.streamUrl,
               ...(entry.httpHeaders ? { httpHeaders: entry.httpHeaders } : {}),
               // An episode of a series gathered from the list: "next" and the subtitle memory go by its series.

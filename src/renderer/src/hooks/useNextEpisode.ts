@@ -28,7 +28,8 @@ export function useEpisodeQueueLoader(): void {
   useEffect(() => {
     if (seriesRef === null || !missing) return
     const series = catalog.getItem(seriesRef)
-    if (series) useStore.getState().setEpisodeQueue(m3uSeriesQueue(series))
+    const state = useStore.getState()
+    if (series) state.setEpisodeQueue(m3uSeriesQueue(series, state.currentChannel?.id))
   }, [seriesRef, missing])
 
   useEffect(() => {

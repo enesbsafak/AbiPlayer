@@ -3,7 +3,8 @@ import { useStore } from '@/store'
 import { useCatalogItem } from '@/catalog'
 import { Button } from '@/components/ui/Button'
 import { BackPill } from '@/components/vod/DetailParts'
-import { m3uSeriesDetail, m3uSeriesQueue } from '@/services/m3u-series'
+import { m3uEpisodeTarget, m3uSeriesDetail, m3uSeriesQueue } from '@/services/m3u-series'
+import { mediaKey } from '../../../../shared/playback'
 import type { WatchProgressEntry } from '@/services/watch-progress'
 import type { Channel, EpisodeInfo } from '@/types/playlist'
 import type { QueuedEpisode } from '@/types/player'
@@ -34,10 +35,8 @@ export function M3uSeriesDetail({ itemId, initialSeasonNumber, onBack, onSeasonC
 
   const model = useMemo(() => {
     if (!item?.m3uEpisodes) return null
-    const queue = m3uSeriesQueue(item)
-    // The queue is in the episodes' order: the same index finds an episode's entry.
-    const entryOf = new Map(item.m3uEpisodes.map((episode, index) => [episode.id, queue[index]]))
-    return { detail: m3uSeriesDetail(item), queue, entryOf }
+    const keys = new Map(item.m3uEpisodes.map((episode) => [episode.id, mediaKey(m3uEpisodeTarget(item.sourceId, episode))]))
+    return { detail: m3uSeriesDetail(item), keys }
   }, [item])
 
   if (!item || !model) {
@@ -55,7 +54,7 @@ export function M3uSeriesDetail({ itemId, initialSeasonNumber, onBack, onSeasonC
     )
   }
 
-  const { detail, queue, entryOf } = model
+  const { detail, keys } = model
   const listed = (season: number | null | undefined): season is number =>
     typeof season === 'number' && detail.seasons.some((entry) => entry.seasonNumber === season)
   const selectedSeason = listed(chosenSeason)
@@ -66,12 +65,13 @@ export function M3uSeriesDetail({ itemId, initialSeasonNumber, onBack, onSeasonC
 
   // The history of its episodes, by the media key the player keys them with.
   const progressOf = (episode: EpisodeInfo): WatchProgressEntry | null => {
-    const key = entryOf.get(episode.id)?.mediaKey
+    const key = keys.get(episode.id)
     return key ? (watchProgress.find((entry) => entry.key === key) ?? null) : null
   }
 
   const play = (episode: EpisodeInfo) => {
-    const entry = entryOf.get(episode.id)
+    const queue = m3uSeriesQueue(item, episode.id)
+    const entry = queue.find((candidate) => candidate.request.channel.id === episode.id)
     if (entry) onPlayEpisode(entry, queue, episode.season)
   }
 
