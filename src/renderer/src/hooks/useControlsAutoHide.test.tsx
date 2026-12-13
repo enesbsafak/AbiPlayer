@@ -16,10 +16,17 @@ function Harness({ isSidebarOpen = false }: { isSidebarOpen?: boolean }) {
     hasError: false
   })
   return (
-    <div data-testid="player" onMouseMove={autoHide.onMouseMove} onMouseLeave={autoHide.onMouseLeave}>
+    <div
+      data-testid="player"
+      onMouseMove={autoHide.onMouseMove}
+      onMouseLeave={autoHide.onMouseLeave}
+      onPointerUpCapture={autoHide.onPointerEnd}
+      onPointerCancelCapture={autoHide.onPointerEnd}
+    >
       <div data-testid="picture" />
       <div ref={autoHide.controlsRef} onFocus={autoHide.onControlsFocus} onBlur={autoHide.onControlsBlur}>
         <section data-player-controls>
+          <input type="range" />
           <button type="button" aria-expanded={menuOpen} onClick={() => setMenuOpen((open) => !open)}>
             Altyazı
           </button>
@@ -71,6 +78,26 @@ describe('useControlsAutoHide', () => {
     fireEvent.mouseMove(screen.getByTestId('picture'), { clientX: 300, clientY: 10 })
     advance(CONTROLS_HIDE_DELAY_MS)
     expect(visible).toBe(false)
+  })
+
+  it('uses the pointer position after a slider drag even when the slider captured the release', () => {
+    render(<Harness />)
+    const slider = screen.getByRole('slider')
+    const hit = vi.fn().mockReturnValueOnce(slider).mockReturnValueOnce(screen.getByTestId('picture'))
+    const original = Object.getOwnPropertyDescriptor(document, 'elementFromPoint')
+    Object.defineProperty(document, 'elementFromPoint', { configurable: true, value: hit })
+    try {
+      fireEvent.mouseMove(slider)
+      fireEvent.pointerUp(slider)
+      advance(CONTROLS_HIDE_DELAY_MS * 2)
+      expect(visible).toBe(true)
+      fireEvent.pointerUp(slider)
+      advance(CONTROLS_HIDE_DELAY_MS)
+      expect(visible).toBe(false)
+    } finally {
+      if (original) Object.defineProperty(document, 'elementFromPoint', original)
+      else Reflect.deleteProperty(document, 'elementFromPoint')
+    }
   })
 
   it('keeps them up while a menu is open', async () => {

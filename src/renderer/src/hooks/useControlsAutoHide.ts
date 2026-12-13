@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent } from 'react'
+import { useCallback, useEffect, useRef, useState, type FocusEvent, type MouseEvent, type PointerEvent } from 'react'
 import { ControlsAutoHide } from '@/components/player/controls-autohide'
 
 /** What marks the player's controls (the top row and the dock). */
@@ -83,6 +83,14 @@ export function useControlsAutoHide({ setVisible, isSidebarOpen, hasError }: Con
 
   const onMouseLeave = useCallback(() => autoHide.pointerLeave(), [autoHide])
 
+  // Range inputs capture the pointer during a drag. Its last move still
+  // targets the slider even if released outside the dock, with no move after.
+  const onPointerEnd = useCallback((event: PointerEvent<HTMLElement>) => {
+    if (!(event.target instanceof HTMLInputElement) || event.target.type !== 'range') return
+    const hit = event.type === 'pointercancel' ? null : document.elementFromPoint(event.clientX, event.clientY)
+    autoHide.setHold('pointer', !!hit?.closest(CONTROLS_SELECTOR))
+  }, [autoHide])
+
   const onControlsFocus = useCallback(() => {
     autoHide.setHold('focus', keyboardInputRef.current)
   }, [autoHide])
@@ -93,5 +101,5 @@ export function useControlsAutoHide({ setVisible, isSidebarOpen, hasError }: Con
     autoHide.setHold('focus', false)
   }, [autoHide])
 
-  return { onMouseMove, onMouseLeave, controlsRef: setControls, onControlsFocus, onControlsBlur }
+  return { onMouseMove, onMouseLeave, onPointerEnd, controlsRef: setControls, onControlsFocus, onControlsBlur }
 }

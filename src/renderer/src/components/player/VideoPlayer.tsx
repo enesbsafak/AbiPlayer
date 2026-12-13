@@ -230,6 +230,8 @@ export function VideoPlayer({ className = '' }: VideoPlayerProps) {
       className={`relative overflow-hidden ${mpvEnabled ? '' : 'bg-black'} ${controlsVisible ? '' : 'cursor-none'} ${className}`}
       onMouseMove={autoHide.onMouseMove}
       onMouseLeave={autoHide.onMouseLeave}
+      onPointerUpCapture={autoHide.onPointerEnd}
+      onPointerCancelCapture={autoHide.onPointerEnd}
       onDoubleClick={handleContainerDoubleClick}
     >
       {mpvEnabled ? (
