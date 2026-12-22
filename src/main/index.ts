@@ -17,6 +17,7 @@ import {
 } from './ipc/lifecycle'
 import { isTrustedRendererUrl, type TrustedRendererLocation } from './ipc/register'
 import { installCaptionDoubleClick, readWindowStateInfo } from './ipc/window'
+import { installDisplayMoves } from './ipc/window-displays'
 import { getTlsPolicy } from './tls'
 import {
   isStateOnScreen,
@@ -177,6 +178,7 @@ function createWindow(services: MainServices): void {
   mainWindow.on('enter-full-screen', emitWindowState)
   mainWindow.on('leave-full-screen', emitWindowState)
   installCaptionDoubleClick(mainWindow)
+  installDisplayMoves(mainWindow, screen, onMaximizeChanged)
   mainWindow.on('close', () => {
     if (!mainWindow.isDestroyed()) saveWindowState(tracker.capture())
   })
