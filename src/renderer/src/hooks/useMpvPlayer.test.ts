@@ -341,6 +341,25 @@ describe('useMpvPlayer', () => {
     expect(useStore.getState().playerError).toBeNull()
   })
 
+  it('takes a film cut off before its end for a lost connection, not for a finished one', async () => {
+    act(() => useStore.getState().playChannel(film))
+    renderHook(() => useMpvPlayer(true))
+    await advance(0)
+    vi.mocked(mpvOpen).mockClear()
+    await push(playing({ loadId: 1, timePos: 1080, duration: 7200 }))
+    await push(playing({ loadId: 1, phase: 'ended', paused: true, timePos: 1090, duration: 7200 }))
+    expect(useStore.getState().endedPlaybackId).toBeNull()
+    expect(useStore.getState().playerError).toBe(MPV_CONNECTION_LOST_MESSAGE)
+    expect(vi.mocked(mpvOpen)).not.toHaveBeenCalled()
+
+    // Playing on (a seek back into what is there) clears it; the real end still counts.
+    await push(playing({ loadId: 1, timePos: 7190, duration: 7200 }))
+    expect(useStore.getState().playerError).toBeNull()
+    await push(playing({ loadId: 1, phase: 'ended', paused: true, timePos: 7199.9, duration: 7200 }))
+    expect(useStore.getState().endedPlaybackId).toBe(playbackId())
+    expect(useStore.getState().playerError).toBeNull()
+  })
+
   it('gives up with a final message after the last attempt', async () => {
     act(() => useStore.getState().playChannel(liveA))
     renderHook(() => useMpvPlayer(true))

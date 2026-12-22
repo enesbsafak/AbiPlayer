@@ -41,6 +41,7 @@ import {
   isSnapshotForPlayback,
   externalSubtitleToRestore,
   isSnapshotLoaded,
+  endedEarly,
   mpvReconnectObservation,
   reconcileMpvSnapshot,
   shouldKeepStartupOverlay
@@ -269,8 +270,9 @@ export function useMpvPlayer(enabled: boolean, options: MpvPlayerOptions = {}) {
       // mpv has this load's file open: a resume seek can run.
       if (isSnapshotLoaded(snapshot)) store.markPlaybackLoaded(playback.playbackId)
 
-      // A film or episode standing at its end (mpv holds the last frame).
-      const ended = snapshot.phase === 'ended' && !isLiveTarget(playback.target)
+      // A film or episode standing at its end (mpv holds the last frame). One
+      // cut off before it is a lost connection: the next episode must not start.
+      const ended = snapshot.phase === 'ended' && !isLiveTarget(playback.target) && !endedEarly(snapshot)
       if (ended !== (store.endedPlaybackId === playback.playbackId)) {
         applyPlayerPatch({ endedPlaybackId: ended ? playback.playbackId : null })
       }

@@ -38,23 +38,42 @@ export function isSnapshotForPlayback(
   return playbackId !== null && snapshot.playbackId === playbackId
 }
 
+/** How far from its end a file may stop and still count as played to the end. */
+const END_TOLERANCE_S = 30
+const END_TOLERANCE_SHARE = 0.02
+
+/**
+ * The file stopped well before its end. When the server drops the connection
+ * and does not take it back, ffmpeg hands mpv a plain end of file: `ended`
+ * with no error, the position where the data ran out and the full duration
+ * (measured on the bundled mpv: 48 s of 120 s). The tolerance leaves room for
+ * containers that state a somewhat longer duration than they play; without a
+ * known position and duration nothing can be told, and the end is believed.
+ */
+export function endedEarly(snapshot: Pick<MpvStateSnapshot, 'phase' | 'timePos' | 'duration'>): boolean {
+  if (snapshot.phase !== 'ended' || !(snapshot.timePos > 0) || !(snapshot.duration > 0)) return false
+  const missing = snapshot.duration - snapshot.timePos
+  return missing > Math.max(END_TOLERANCE_S, snapshot.duration * END_TOLERANCE_SHARE)
+}
+
 /**
  * What one snapshot tells the shared reconnect policy.
  *
  * A live stream has no end. mpv keeps the last frame open (`--keep-open`) and
  * reports `ended` when the server closes it cleanly, with no error and nothing
  * left to expect; for a live target that is a lost connection like any other
- * and is reported as a failure of that load.
+ * and is reported as a failure of that load. So is a film or episode that
+ * stopped before its end (`endedEarly`); the policy shows that one as it is.
  */
 export function mpvReconnectObservation(snapshot: MpvStateSnapshot, isLive: boolean): ReconnectObservation {
-  const endedLive = isLive && snapshot.phase === 'ended'
+  const connectionLost = isLive ? snapshot.phase === 'ended' : endedEarly(snapshot)
   return {
     isLive,
     // Time-pos is unreliable as a liveness signal (many live feeds hold it or
     // reset it while healthy); mpv's demuxer underrun flag is not.
     progressing: snapshot.phase === 'playing' && !snapshot.buffering && !snapshot.paused,
     expectingProgress: !snapshot.paused && (snapshot.phase === 'loading' || snapshot.phase === 'playing'),
-    error: snapshot.error ?? (endedLive ? CONNECTION_LOST_MESSAGE : null),
+    error: snapshot.error ?? (connectionLost ? CONNECTION_LOST_MESSAGE : null),
     errorKey: snapshot.loadId
   }
 }
