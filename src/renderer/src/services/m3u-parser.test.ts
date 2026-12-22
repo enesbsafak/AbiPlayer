@@ -1,6 +1,7 @@
 import { itemAt } from '../../../shared/checked'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createM3uParser, fetchM3uStreamed, parseExtInf, parseGuideShift, parseHeaderEpgUrls, parseM3U } from './m3u-parser'
+import { toUserMessage } from './user-error'
 import { channelPrograms } from './epg-service'
 
 describe('M3U header guide URL and streamed parsing (C2c)', () => {
@@ -353,6 +354,21 @@ describe('fetchM3uStreamed', () => {
       kind: 'network',
       host: 'liste.example'
     })
+  })
+
+  it('refuses an answer that is no playlist, in words the user can act on', async () => {
+    const answer = async (body: string) => {
+      vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(body))))
+      return fetchM3uStreamed('https://example.com/list.m3u', 'src').then(
+        (parsed) => parsed.channels.length,
+        (error: unknown) => toUserMessage(error)
+      )
+    }
+    expect(await answer('<!doctype html>\n<a href="http://x.test">x</a>')).toMatch(/oynatma listesi değil/)
+    expect(await answer('#EXTM3U\nAboneliğin bitti')).toMatch(/boş geldi/)
+    // Lists without a header, or of bare addresses, are still lists.
+    expect(await answer('#EXTINF:-1,Kanal\nhttp://x.test/1.ts')).toBe(1)
+    expect(await answer('http://x.test/1.ts\nrtmp://x.test/2')).toBe(2)
   })
 
   it('reports a failed download with a Turkish message', async () => {

@@ -11,7 +11,7 @@ import {
 } from '@/catalog/convert'
 import { CATALOG_TYPES, type CatalogCategory, type CatalogItem, type CatalogType } from '@/catalog/types'
 import { fetchAndParseEPG } from '@/services/xmltv-parser'
-import { fetchM3uStreamed, parseM3U, type ParsedPlaylist } from '@/services/m3u-parser'
+import { fetchM3uStreamed, parsePlaylistText, type ParsedPlaylist } from '@/services/m3u-parser'
 import {
   normalizeXtreamCategories,
   normalizeXtreamLiveStreams,
@@ -171,7 +171,7 @@ export function createWorkerRuntime(deps: WorkerRuntimeDeps): WorkerRuntime {
         onProgress: (loaded) => post({ type: 'progress', id: ctx.id, phase: 'download', loaded })
       })
     } else {
-      parsed = parseM3U(job.text, job.sourceId)
+      parsed = parsePlaylistText(job.text, job.sourceId)
     }
     throwIfAborted(ctx.signal)
     const fetchedAt = Date.now()

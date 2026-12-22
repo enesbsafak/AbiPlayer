@@ -200,6 +200,11 @@ export function parseHeaderEpgUrls(line: string): string[] {
   return urls
 }
 
+/** The text has a playlist's header but no entry, or is something else (a web page, a notice). */
+export type PlaylistProblem = 'empty' | 'not-a-playlist'
+
+const STREAM_ADDRESS_PATTERN = /^[a-z][a-z0-9+.-]*:\/\//i
+
 /**
  * Incremental M3U/M3U8 parser: `feed` takes text in pieces of any size (a
  * line may span two pieces), `end` returns the result. Pure and synchronous
@@ -210,7 +215,12 @@ export function parseHeaderEpgUrls(line: string): string[] {
  * so existing favorites and history stay valid, and each later one gets a
  * deterministic `_<n>` suffix (n = 2, 3, ...) in playlist order.
  */
-export function createM3uParser(sourceId: string): { feed(text: string): void; end(): ParsedPlaylist } {
+export function createM3uParser(sourceId: string): {
+  feed(text: string): void
+  end(): ParsedPlaylist
+  /** Once ended: why the text is no usable playlist, or null when it is one. */
+  problem(): PlaylistProblem | null
+} {
   const channels: Channel[] = []
   const groupStats = new Map<string, GroupStats>()
   const idCounts = new Map<string, number>()
@@ -224,6 +234,8 @@ export function createM3uParser(sourceId: string): { feed(text: string): void; e
   let defaultShift = 0
   let carry = ''
   let sawHeader = false
+  /** An entry a playlist would have: announced by `#EXTINF`, or a bare address. */
+  let sawEntry = false
 
   const addChannel = (meta: ExtInf, url: string, httpHeaders: StreamHttpHeaders | undefined): void => {
     const baseId = stableChannelId(sourceId, url)
@@ -292,6 +304,7 @@ export function createM3uParser(sourceId: string): { feed(text: string): void; e
       pendingHeaders.userAgent = undefined
       pendingHeaders.referer = undefined
       pendingHeaders.origin = undefined
+      if (current || STREAM_ADDRESS_PATTERN.test(url)) sawEntry = true
       if (current) {
         if (!current.group && pendingGroup) current.group = pendingGroup
         addChannel(current, url, httpHeaders)
@@ -348,6 +361,11 @@ export function createM3uParser(sourceId: string): { feed(text: string): void; e
 
       // Episodes of a series become one item per series (m3u-series.ts).
       return { channels: groupSeriesEntries(sourceId, channels), categories, epgUrls }
+    },
+
+    problem() {
+      if (sawEntry) return null
+      return sawHeader ? 'empty' : 'not-a-playlist'
     }
   }
 }
@@ -357,6 +375,27 @@ export function parseM3U(content: string, sourceId: string): ParsedPlaylist {
   const parser = createM3uParser(sourceId)
   parser.feed(content)
   return parser.end()
+}
+
+/**
+ * Playlist text that is about to replace a source's list. Throws when it is
+ * none: a server that answers with an error page, a notice or nothing at all
+ * (status 200) must not wipe the list the source has.
+ */
+export function parsePlaylistText(content: string, sourceId: string): ParsedPlaylist {
+  const parser = createM3uParser(sourceId)
+  parser.feed(content)
+  return endPlaylist(parser)
+}
+
+function endPlaylist(parser: ReturnType<typeof createM3uParser>, host?: string): ParsedPlaylist {
+  const parsed = parser.end()
+  const problem = parser.problem()
+  if (problem) {
+    const message = problem === 'empty' ? requests.playlist.empty : requests.playlist.notAPlaylist
+    throw new PlaylistRequestError('bad-response', message, { host })
+  }
+  return parsed
 }
 
 export type PlaylistErrorKind = 'network' | 'timeout' | 'http' | 'aborted' | 'bad-response' | 'certificate'
@@ -491,6 +530,6 @@ export async function fetchM3uStreamed(
     httpMessage: requests.playlist.downloadFailed,
     timeoutMessage: requests.playlist.timeout
   })
-  return parser.end()
+  return endPlaylist(parser, requestHost(url))
 }
 

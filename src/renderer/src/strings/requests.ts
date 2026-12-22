@@ -37,7 +37,9 @@ export const requests = {
     unreachable: 'Oynatma listesi sunucusuna bağlanılamadı. İnternet bağlantını ve adresi kontrol et.',
     httpOnly: 'Yalnızca HTTP/HTTPS oynatma listesi adresleri destekleniyor',
     downloadFailed: (status: number) => `M3U listesi indirilemedi (HTTP ${status})`,
-    timeout: 'M3U listesi indirilirken zaman aşımı oluştu'
+    timeout: 'M3U listesi indirilirken zaman aşımı oluştu',
+    empty: 'Oynatma listesi boş geldi: içinde hiç yayın yok',
+    notAPlaylist: 'Gelen yanıt bir oynatma listesi değil. Adresi ve aboneliğinin sürdüğünü kontrol et.'
   },
 
   epg: {

@@ -168,6 +168,8 @@ function messageForKind(kind: UserErrorKind, error: unknown, message: string): s
   if (kind === 'too-large') {
     return errors.kinds.tooLarge(message.match(SIZE_LIMIT_PATTERN)?.[1] ?? null)
   }
+  // Says what came instead of a playlist; never holds the address or the body.
+  if (kind === 'bad-response' && asErrorLike(error)?.name === 'PlaylistRequestError' && message) return message
   return USER_ERROR_MESSAGES[kind]
 }
 

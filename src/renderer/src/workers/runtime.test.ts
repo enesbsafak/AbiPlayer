@@ -150,6 +150,38 @@ describe('catalog worker jobs', () => {
     expect([...backend.chunks.values()].every((chunk) => chunk.sealed)).toBe(true)
   })
 
+  // The order at start: the download's tokens are taken, then the cache is read and shown.
+  it('shows the downloaded playlist over the cached copy, and keeps the copy when the answer is no playlist', async () => {
+    const list = (name: string) => `#EXTM3U\n#EXTINF:-1 group-title="Haber",${name}\nhttp://panel.test/${name}.ts`
+    const url = 'http://panel.test/list.m3u'
+    const m3uSource = { id: 'm', name: 'M', type: 'm3u_url' as const, url, addedAt: 1 }
+    const worker = createCatalogWorkerClient({ inPage: { backend: new MemoryCacheBackend() } })
+    worker.setKey(new Uint8Array(32).fill(3).buffer)
+    const names = (store: ReturnType<typeof createCatalogStore>) => store.getItems('m', 'live').map((item) => item.name)
+
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(list('Eski'))))
+    await ingestM3uUrl('m', url, { store: createCatalogStore(), worker })
+
+    const store = createCatalogStore()
+    let answer: (response: Response) => void = () => undefined
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>((resolve) => (answer = resolve))))
+    const download = ingestM3uUrl('m', url, { store, worker })
+    await ingestFromCache(m3uSource, undefined, { store, worker })
+    expect(names(store)).toEqual(['Eski'])
+    answer(new Response(list('Yeni')))
+    expect((await download).results.live).toBe('committed')
+    expect(names(store)).toEqual(['Yeni'])
+
+    for (const body of ['', '#EXTM3U\n', '<html>\n<body>Bakım</body>\n</html>', 'Account expired']) {
+      vi.stubGlobal('fetch', vi.fn(async () => new Response(body)))
+      await expect(ingestM3uUrl('m', url, { store, worker })).rejects.toMatchObject({ name: 'PlaylistRequestError', kind: 'bad-response' })
+    }
+    expect(names(store)).toEqual(['Yeni'])
+    const next = createCatalogStore()
+    await ingestFromCache(m3uSource, undefined, { store: next, worker })
+    expect(names(next)).toEqual(['Yeni'])
+  })
+
   it('preserves a shifted current programme on both download and cache read', async () => {
     const xml = '<tv><programme channel="test" start="20261127091000 +0000" stop="20261127095000 +0000"><title>Sabah</title></programme></tv>'
     const fetchMock = vi.fn(async () => new Response(xml))
