@@ -359,6 +359,23 @@ export function createCatalogStore(): CatalogStore {
     return derived.byCategory
   }
 
+  /**
+   * Whether a complete list may take the place of what the partition holds.
+   * The newer token wins, except that where a list came from outranks when its
+   * token was issued: a download started before the disk cache was read must
+   * still replace the cached copy, and a cached copy never replaces a
+   * complete list from the provider.
+   */
+  const replaceAccepted = (existing: Partition | undefined, token: GenerationToken, fromCache: boolean): boolean => {
+    if (!existing) return true
+    if (existing.status.complete && (existing.status.fromCache ?? false) !== fromCache) return !fromCache
+    return token.generation > existing.itemsGeneration
+  }
+
+  /** A complete list from the provider takes the place of a cached copy: its categories come along, the copy's go. */
+  const takesOverCachedCopy = (existing: Partition | undefined, fromCache: boolean): boolean =>
+    !fromCache && existing?.status.complete === true && existing.status.fromCache === true
+
   const store: CatalogStore = {
     getSourceRevision: revisionOf,
 
@@ -383,8 +400,15 @@ export function createCatalogStore(): CatalogStore {
     commit({ token, mode, items, categories, categoryId, origin }) {
       if (token.revision !== revisionOf(token.sourceId)) return 'stale'
       const existing = getPartition(token.sourceId, token.type)
-      const itemsAccepted = !!items && token.generation > (existing?.itemsGeneration ?? 0)
-      const categoriesAccepted = !!categories && token.generation > (existing?.categoriesGeneration ?? 0)
+      const itemsAccepted =
+        !!items &&
+        (mode === 'replace'
+          ? replaceAccepted(existing, token, origin?.fromCache ?? false)
+          : token.generation > (existing?.itemsGeneration ?? 0))
+      const categoriesAccepted =
+        !!categories &&
+        (token.generation > (existing?.categoriesGeneration ?? 0) ||
+          (mode === 'replace' && itemsAccepted && takesOverCachedCopy(existing, origin?.fromCache ?? false)))
       if (!itemsAccepted && !categoriesAccepted) return items || categories ? 'superseded' : 'committed'
 
       const partition = existing ?? ensurePartition(token.sourceId, token.type)
@@ -441,7 +465,8 @@ export function createCatalogStore(): CatalogStore {
           finished = true
           if (token.revision !== revisionOf(token.sourceId)) return 'stale'
           const existing = getPartition(token.sourceId, token.type)
-          if (token.generation <= (existing?.itemsGeneration ?? 0)) return 'superseded'
+          if (!replaceAccepted(existing, token, options.origin?.fromCache ?? false)) return 'superseded'
+          const overCachedCopy = takesOverCachedCopy(existing, options.origin?.fromCache ?? false)
 
           const partition = existing ?? ensurePartition(token.sourceId, token.type)
           partition.items = items
@@ -457,7 +482,7 @@ export function createCatalogStore(): CatalogStore {
             fromCache: options.origin?.fromCache ?? false,
             fetchedAt: options.origin?.fetchedAt ?? Date.now()
           }
-          if (options.categories && token.generation > partition.categoriesGeneration) {
+          if (options.categories && (overCachedCopy || token.generation > partition.categoriesGeneration)) {
             partition.categories = uniqueCategories(options.categories)
             partition.categoriesGeneration = token.generation
             patch.categoriesLoaded = true

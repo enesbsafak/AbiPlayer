@@ -44,7 +44,8 @@ export interface CatalogCategory extends Category {
 /**
  * Identifies one sync (or one fetch) of one (source, type). Issued by
  * `beginGeneration`; a commit carrying a token whose source was removed or
- * refreshed since, or that a newer complete list overtook, is dropped.
+ * refreshed since, or that a newer complete list overtook, is dropped. A
+ * complete list from the provider replaces a cached copy whatever their order.
  */
 export interface GenerationToken {
   sourceId: string

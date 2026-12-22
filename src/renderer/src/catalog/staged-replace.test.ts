@@ -54,6 +54,36 @@ describe('staged replace (chunked commit)', () => {
     expect(store.getStatus('s', 'live')).toMatchObject({ fromCache: false })
   })
 
+  it('replaces the cached copy with a provider list whose token was issued before the cache was read', () => {
+    const store = createCatalogStore()
+    const download = store.beginReplace(store.beginGeneration('s', 'live'))
+    const newerDownload = store.beginReplace(store.beginGeneration('s', 'live'))
+    const fromCache = store.beginReplace(store.beginGeneration('s', 'live'))
+    fromCache.append([item('old')])
+    expect(fromCache.finish({ categories, origin: { fromCache: true, fetchedAt: 1 } })).toBe('committed')
+
+    download.append([item('new')])
+    const fresh: CatalogCategory[] = [{ ...categories[0]!, id: 'c2', name: 'Yeni' }]
+    expect(download.finish({ categories: fresh })).toBe('committed')
+    expect(store.getItems('s', 'live').map((entry) => entry.id)).toEqual(['new'])
+    expect(store.getCategories('s', 'live').map((entry) => entry.id)).toEqual(['c2'])
+    expect(store.getStatus('s', 'live')).toMatchObject({ fromCache: false })
+
+    // Between two downloads the newer one still wins.
+    newerDownload.append([item('newest')])
+    expect(newerDownload.finish()).toBe('committed')
+    expect(store.getItems('s', 'live').map((entry) => entry.id)).toEqual(['newest'])
+  })
+
+  it('never puts a cached copy over a complete provider list, even with a newer token', () => {
+    const store = createCatalogStore()
+    store.commit({ token: store.beginGeneration('s', 'live'), mode: 'replace', items: [item('fresh')] })
+    const fromCache = store.beginReplace(store.beginGeneration('s', 'live'))
+    fromCache.append([item('old')])
+    expect(fromCache.finish({ origin: { fromCache: true, fetchedAt: 1 } })).toBe('superseded')
+    expect(store.getItems('s', 'live').map((entry) => entry.id)).toEqual(['fresh'])
+  })
+
   it('marks a list from the provider as fresh and one from the cache as such', () => {
     const store = createCatalogStore()
     store.commit({ token: store.beginGeneration('s', 'live'), mode: 'replace', items: [item('a')], origin: { fromCache: true, fetchedAt: 5 } })
