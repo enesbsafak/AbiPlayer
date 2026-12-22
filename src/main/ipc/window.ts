@@ -1,21 +1,8 @@
 import type { BrowserWindow } from 'electron'
-import type { WindowStateInfo } from '../../shared/ipc/contract'
 import type { IpcRegistrar } from './register'
+import { placementOf } from './window-placement'
 import { requireBoolean } from './validators'
 import { mainStrings } from '../../shared/main-strings'
-
-export function readWindowStateInfo(window: Pick<BrowserWindow, 'isMaximized' | 'isFullScreen'>): WindowStateInfo {
-  return { isMaximized: window.isMaximized(), isFullScreen: window.isFullScreen() }
-}
-
-type MaximizableWindow = Pick<BrowserWindow, 'isMaximized' | 'maximize' | 'unmaximize' | 'isFullScreen'>
-
-/** The title bar's maximize button and its double click. Full screen is left alone. */
-export function toggleMaximize(window: MaximizableWindow): void {
-  if (window.isFullScreen()) return
-  if (window.isMaximized()) window.unmaximize()
-  else window.maximize()
-}
 
 /** Windows: a double click in a window's non-client area; WPARAM is the hit-test code. */
 export const WM_NCLBUTTONDBLCLK = 0x00a3
@@ -35,12 +22,13 @@ export function readHitTest(wParam: Buffer): number | null {
  * maximize on it. So main answers it, for the caption only.
  */
 export function installCaptionDoubleClick(
-  window: MaximizableWindow & Pick<BrowserWindow, 'hookWindowMessage'>,
+  window: Pick<BrowserWindow, 'hookWindowMessage'>,
+  toggleMaximize: () => void,
   platform: NodeJS.Platform = process.platform
 ): void {
   if (platform !== 'win32') return
   window.hookWindowMessage(WM_NCLBUTTONDBLCLK, (wParam) => {
-    if (readHitTest(wParam) === HTCAPTION) toggleMaximize(window)
+    if (readHitTest(wParam) === HTCAPTION) toggleMaximize()
   })
 }
 
@@ -54,7 +42,7 @@ export function registerWindowHandlers(
 
   registrar.handle('window-maximize', (event) => {
     const window = getWindow(event.sender)
-    if (window) toggleMaximize(window)
+    if (window) placementOf(window)?.toggleMaximize()
   })
 
   registrar.handle('window-close', (event) => {
@@ -63,13 +51,19 @@ export function registerWindowHandlers(
 
   registrar.handle('window-set-fullscreen', (event, fullscreen) => {
     const value = requireBoolean(fullscreen, mainStrings.invalid.fullscreen)
-    getWindow(event.sender)?.setFullScreen(value)
+    const window = getWindow(event.sender)
+    if (!window) return
+    placementOf(window)?.settle()
+    window.setFullScreen(value)
   })
 
-  registrar.handle('window-is-fullscreen', (event) => getWindow(event.sender)?.isFullScreen() ?? false)
+  registrar.handle('window-is-fullscreen', (event) => {
+    const window = getWindow(event.sender)
+    return (window && placementOf(window)?.isFullScreen) ?? false
+  })
 
   registrar.handle('window-get-state', (event) => {
     const window = getWindow(event.sender)
-    return window ? readWindowStateInfo(window) : { isMaximized: false, isFullScreen: false }
+    return (window && placementOf(window)?.info()) ?? { isMaximized: false, isFullScreen: false }
   })
 }

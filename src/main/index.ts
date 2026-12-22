@@ -1,5 +1,5 @@
 import { perfLoadFileOptions, perfMark } from './perf'
-import { applyE2eWindowMode, e2eWindowOptions } from './e2e-mode'
+import { applyE2eWindowMode, E2E_MODE, e2eWindowOptions } from './e2e-mode'
 import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { app, shell, BrowserWindow, Menu, dialog, screen, session } from 'electron'
 import { join } from 'path'
@@ -16,13 +16,12 @@ import {
   installQuitHandling
 } from './ipc/lifecycle'
 import { isTrustedRendererUrl, type TrustedRendererLocation } from './ipc/register'
-import { installCaptionDoubleClick, readWindowStateInfo } from './ipc/window'
-import { installDisplayMoves } from './ipc/window-displays'
+import { installCaptionDoubleClick } from './ipc/window'
+import { WindowPlacement } from './ipc/window-placement'
 import { getTlsPolicy } from './tls'
 import {
   isStateOnScreen,
   parseWindowState,
-  WindowStateTracker,
   type SavedWindowState
 } from './ipc/window-state'
 import { mainStrings } from '../shared/main-strings'
@@ -161,26 +160,22 @@ function createWindow(services: MainServices): void {
   applyE2eWindowMode(mainWindow)
   // --- end ABI_E2E ---
 
-  const tracker = new WindowStateTracker(mainWindow, savedState.isMaximized)
   const webContentsId = mainWindow.webContents.id
 
   const emitWindowState = (): void => {
     if (mainWindow.isDestroyed()) return
-    sendEvent(mainWindow.webContents, 'window-state-changed', readWindowStateInfo(mainWindow))
+    sendEvent(mainWindow.webContents, 'window-state-changed', placement.info())
   }
-  const onMaximizeChanged = (): void => {
-    tracker.onMaximizeChanged()
-    emitWindowState()
-  }
-
-  mainWindow.on('maximize', onMaximizeChanged)
-  mainWindow.on('unmaximize', onMaximizeChanged)
-  mainWindow.on('enter-full-screen', emitWindowState)
-  mainWindow.on('leave-full-screen', emitWindowState)
-  installCaptionDoubleClick(mainWindow)
-  installDisplayMoves(mainWindow, screen, onMaximizeChanged)
+  const placement = new WindowPlacement(mainWindow, {
+    screen,
+    onChanged: emitWindowState,
+    initiallyMaximized: savedState.isMaximized,
+    // The test window stays off every display.
+    keepOnScreen: !E2E_MODE
+  })
+  installCaptionDoubleClick(mainWindow, () => placement.toggleMaximize())
   mainWindow.on('close', () => {
-    if (!mainWindow.isDestroyed()) saveWindowState(tracker.capture())
+    if (!mainWindow.isDestroyed()) saveWindowState(placement.capture())
   })
 
   // Idle mpv for the first play; started only after the window is up and its
